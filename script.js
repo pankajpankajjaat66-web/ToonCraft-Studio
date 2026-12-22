@@ -1,166 +1,244 @@
 
 "use strict";
 
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
+
+import {
+    getAuth,
+    createUserWithEmailAndPassword,
+    signInWithEmailAndPassword,
+    GoogleAuthProvider,
+    signInWithPopup,
+    sendPasswordResetEmail,
+    updateProfile,
+    onAuthStateChanged,
+    signOut
+} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
+
 // ======================================
-// TOONCRAFT STUDIO - AUTHENTICATION UI
+// FIREBASE CONFIGURATION
+// ======================================
+
+const firebaseConfig = {
+    apiKey: "PASTE_YOUR_API_KEY",
+    authDomain: "PASTE_YOUR_AUTH_DOMAIN",
+    projectId: "PASTE_YOUR_PROJECT_ID",
+    storageBucket: "PASTE_YOUR_STORAGE_BUCKET",
+    messagingSenderId: "PASTE_YOUR_SENDER_ID",
+    appId: "PASTE_YOUR_APP_ID"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const googleProvider = new GoogleAuthProvider();
+
+// ======================================
+// TOONCRAFT STUDIO AUTHENTICATION
 // ======================================
 
 document.addEventListener("DOMContentLoaded", () => {
 
-    const $ = (id) => document.getElementById(id);
+    const $ = id => document.getElementById(id);
 
-    // Views
     const loginView = $("login-view");
     const signupView = $("signup-view");
     const forgotView = $("forgot-view");
 
-    // Forms
     const loginForm = $("login-form");
     const signupForm = $("signup-form");
     const forgotForm = $("forgot-form");
 
-    // Messages
     const loginMessage = $("login-message");
     const signupMessage = $("signup-message");
     const forgotMessage = $("forgot-message");
 
-    // Show selected screen
     function showView(view) {
         loginView.hidden = view !== "login";
         signupView.hidden = view !== "signup";
         forgotView.hidden = view !== "forgot";
-
         clearMessages();
     }
 
     function clearMessages() {
-        [loginMessage, signupMessage, forgotMessage].forEach((message) => {
-            if (message) {
-                message.textContent = "";
-                message.className = "form-message";
+        [loginMessage, signupMessage, forgotMessage].forEach(el => {
+            if (el) {
+                el.textContent = "";
+                el.className = "form-message";
             }
         });
     }
 
     function showMessage(element, message, type = "error") {
         if (!element) return;
-
         element.textContent = message;
         element.className = `form-message ${type}`;
     }
 
-    // Navigation buttons
-    $("show-signup")?.addEventListener("click", () => {
-        showView("signup");
-    });
+    function firebaseError(error) {
+        const messages = {
+            "auth/email-already-in-use": "This email is already registered.",
+            "auth/invalid-email": "Please enter a valid email address.",
+            "auth/weak-password": "Password must contain at least 6 characters.",
+            "auth/invalid-credential": "Incorrect email or password.",
+            "auth/user-not-found": "No account found with this email.",
+            "auth/wrong-password": "Incorrect password.",
+            "auth/popup-closed-by-user": "Google sign-in was cancelled.",
+            "auth/popup-blocked": "Please allow popups for this website.",
+            "auth/network-request-failed": "Network error. Please try again."
+        };
 
-    $("show-login")?.addEventListener("click", () => {
-        showView("login");
-    });
+        return messages[error.code] || error.message;
+    }
+
+    // NAVIGATION
+
+    $("show-signup")?.addEventListener("click", () => showView("signup"));
+    $("show-login")?.addEventListener("click", () => showView("login"));
+    $("back-to-login")?.addEventListener("click", () => showView("login"));
 
     $("forgot-link")?.addEventListener("click", () => {
-        const email = $("login-email").value.trim();
-        $("forgot-email").value = email;
+        $("forgot-email").value = $("login-email").value.trim();
         showView("forgot");
     });
 
-    $("back-to-login")?.addEventListener("click", () => {
-        showView("login");
-    });
+    $("header-login")?.addEventListener("click", () => showView("login"));
 
-    $("header-login")?.addEventListener("click", () => {
-        showView("login");
-    });
+    // SHOW / HIDE PASSWORD
 
-    // Show / Hide Password
-    document.querySelectorAll(".show-password").forEach((button) => {
+    document.querySelectorAll(".show-password").forEach(button => {
         button.addEventListener("click", () => {
             const input = $(button.dataset.target);
-
             if (!input) return;
 
-            const isHidden = input.type === "password";
-            input.type = isHidden ? "text" : "password";
-            button.textContent = isHidden ? "Hide" : "Show";
+            const hidden = input.type === "password";
+            input.type = hidden ? "text" : "password";
+            button.textContent = hidden ? "Hide" : "Show";
         });
     });
 
-    // SIGNUP FORM
-    signupForm?.addEventListener("submit", (event) => {
+    // SIGNUP
+
+    signupForm?.addEventListener("submit", async event => {
         event.preventDefault();
 
         const name = $("signup-name").value.trim();
         const email = $("signup-email").value.trim();
         const password = $("signup-password").value;
         const confirmPassword = $("confirm-password").value;
-        const terms = $("accept-terms").checked;
 
         if (!name || !email || !password || !confirmPassword) {
             return showMessage(signupMessage, "Please fill in all fields.");
         }
 
-        if (password.length < 8) {
-            return showMessage(signupMessage, "Password must contain at least 8 characters.");
+        if (password.length < 6) {
+            return showMessage(signupMessage, "Password must contain at least 6 characters.");
         }
 
         if (password !== confirmPassword) {
             return showMessage(signupMessage, "Passwords do not match.");
         }
 
-        if (!terms) {
+        if (!$("accept-terms").checked) {
             return showMessage(signupMessage, "Please accept the Terms and Privacy Policy.");
         }
 
-        showMessage(
-            signupMessage,
-            "Your details are valid. Connect Firebase Authentication to create your account.",
-            "success"
-        );
+        try {
+            const result = await createUserWithEmailAndPassword(auth, email, password);
+
+            await updateProfile(result.user, {
+                displayName: name
+            });
+
+            showMessage(signupMessage, "Account created successfully!", "success");
+
+        } catch (error) {
+            showMessage(signupMessage, firebaseError(error));
+        }
     });
 
-    // LOGIN FORM
-    loginForm?.addEventListener("submit", (event) => {
+    // EMAIL LOGIN
+
+    loginForm?.addEventListener("submit", async event => {
         event.preventDefault();
 
         const email = $("login-email").value.trim();
         const password = $("login-password").value;
 
         if (!email || !password) {
-            return showMessage(loginMessage, "Please enter your email and password.");
+            return showMessage(loginMessage, "Please enter email and password.");
         }
 
-        showMessage(
-            loginMessage,
-            "Login system is ready for Firebase connection. Authentication is not connected yet.",
-            "error"
-        );
+        try {
+            await signInWithEmailAndPassword(auth, email, password);
+            showMessage(loginMessage, "Login successful!", "success");
+
+        } catch (error) {
+            showMessage(loginMessage, firebaseError(error));
+        }
     });
 
-    // FORGOT PASSWORD FORM
-    forgotForm?.addEventListener("submit", (event) => {
+    // GOOGLE LOGIN
+
+    $("google-login")?.addEventListener("click", async () => {
+        try {
+            await signInWithPopup(auth, googleProvider);
+            showMessage(loginMessage, "Google login successful!", "success");
+        } catch (error) {
+            showMessage(loginMessage, firebaseError(error));
+        }
+    });
+
+    // FORGOT PASSWORD
+
+    forgotForm?.addEventListener("submit", async event => {
         event.preventDefault();
 
         const email = $("forgot-email").value.trim();
 
         if (!email) {
-            return showMessage(forgotMessage, "Please enter your email address.");
+            return showMessage(forgotMessage, "Please enter your email.");
         }
 
-        showMessage(
-            forgotMessage,
-            "Password reset will work after Firebase Authentication is connected.",
-            "error"
-        );
+        try {
+            await sendPasswordResetEmail(auth, email);
+            showMessage(forgotMessage, "Password reset link sent to your email.", "success");
+        } catch (error) {
+            showMessage(forgotMessage, firebaseError(error));
+        }
     });
 
-    // Clear messages when user edits fields
-    document.querySelectorAll("input").forEach((input) => {
+    // LOGOUT
+
+    $("logout-button")?.addEventListener("click", async () => {
+        try {
+            await signOut(auth);
+            showView("login");
+        } catch (error) {
+            console.error(error);
+        }
+    });
+
+    // AUTH SESSION
+
+    onAuthStateChanged(auth, user => {
+        if (user) {
+            console.log("Logged in:", user.displayName, user.email);
+
+            const nameElement = $("user-name");
+            if (nameElement) {
+                nameElement.textContent = user.displayName || user.email;
+            }
+        } else {
+            console.log("No user logged in.");
+        }
+    });
+
+    document.querySelectorAll("input").forEach(input => {
         input.addEventListener("input", clearMessages);
     });
 
-    // Start on Login screen
     showView("login");
 
-    console.log("ToonCraft Studio authentication UI loaded successfully.");
+    console.log("ToonCraft Studio Firebase Authentication Ready.");
 
 });
